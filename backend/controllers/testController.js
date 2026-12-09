@@ -3,40 +3,63 @@ const Attempt = require("../models/Attempt");
 
 exports.startTest = async (req, res) => {
   try {
-    const questions = await Question.aggregate([
-      { $sample: { size: 10 } }
-    ]);
+    // Check for an existing active attempt
+    let attempt = await Attempt.findOne({
+      userId: req.userId,
+      submittedAt: null,
+      expiresAt: { $gt: new Date() }
+    });
 
-    if (questions.length !== 10) {
-      return res.status(400).json({
-        message: "Not enough questions"
+    // Create a new attempt only if none exists
+    if (!attempt) {
+      const questions = await Question.aggregate([
+        { $sample: { size: 10 } }
+      ]);
+
+      if (questions.length < 10) {
+        return res.status(400).json({
+          message: "Not enough questions"
+        });
+      }
+
+      const testQuestions = [];
+
+      for (let q of questions) {
+        testQuestions.push({
+          questionId: q._id,
+          question: q.question,
+          options: q.options,
+          correctAnswer: q.correctAnswer
+        });
+      }
+
+      attempt = await Attempt.create({
+        userId: req.userId,
+        questions: testQuestions,
+        startedAt: new Date(),
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000)
       });
     }
 
-    const attempt = await Attempt.create({
-      userId: req.userId,
-      questions: questions.map(q => ({
-        questionId: q._id,
-        question: q.question,
-        options: q.options,
-        correctAnswer: q.correctAnswer
-      })),
-      startedAt: new Date(),
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000)
-    });
+      const responseQuestions = [];
 
-    res.status(201).json({
-      attemptId: attempt._id,
-      expiresAt: attempt.expiresAt,
-      questions: attempt.questions.map(q => ({
+    for (let q of attempt.questions) {
+      responseQuestions.push({
         _id: q.questionId,
         question: q.question,
-        options: q.options
-      }))
+        options: q.options,
+        selectedAnswer: q.selectedAnswer
+      });
+    }
+
+    return res.status(200).json({
+      attemptId: attempt._id,
+      expiresAt: attempt.expiresAt,
+      questions: responseQuestions
     });
 
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: "Unable to start test"
     });
   }

@@ -7,7 +7,7 @@ export default function Test() {
   const [answers, setAnswers] = useState({});
   const [attemptId, setAttemptId] = useState(null);
   const [expiresAt, setExpiresAt] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(600);
+  const [timeLeft, setTimeLeft] = useState(0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -17,43 +17,61 @@ export default function Test() {
 
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (starting.current) return;
+ useEffect(() => {
+  const savedTest = localStorage.getItem("activeTest");
 
-    starting.current = true;
+  if (savedTest) {
+    const data = JSON.parse(savedTest);
 
-    api.post("/tests/start")
-      .then(({ data }) => {
-        setQuestions(data.questions);
-        setAttemptId(data.attemptId);
-        setExpiresAt(data.expiresAt);
-      })
-      .catch(() => {
-        setError("Unable to start test");
-      });
-  }, []);
+    setQuestions(data.questions);
+    setAttemptId(data.attemptId);
+    setExpiresAt(data.expiresAt);
+    setAnswers(data.answers || {});
 
-  const submitTest = useCallback(async () => {
-    if (!attemptId || submitting.current) return;
+    return;
+  }
 
-    submitting.current = true;
+  if (starting.current) return;
+  starting.current = true;
 
-    try {
-      await pendingSave.current;
+  api.post("/tests/start")
+    .then(({ data }) => {
+      setQuestions(data.questions);
+      setAttemptId(data.attemptId);
+      setExpiresAt(data.expiresAt);
 
-      const { data } = await api.post(
-        `/tests/${attemptId}/submit`
-      );
+      localStorage.setItem("activeTest", JSON.stringify({
+        ...data,
+        answers: {}
+      }));
+    })
+    .catch(() => {
+      setError("Unable to start test");
+    });
+}, []);
 
-      navigate(`/result/${data._id}`, {
-        replace: true
-      });
+ const submitTest = useCallback(async () => {
+  if (!attemptId || submitting.current) return;
 
-    } catch {
-      submitting.current = false;
-      setError("Submission failed. Please retry.");
-    }
-  }, [attemptId, navigate]);
+  submitting.current = true;
+
+  try {
+    const { data } = await api.post(
+      `/tests/${attemptId}/submit`,
+      { answers }
+    );
+
+    localStorage.removeItem("activeTest");
+
+    navigate(`/result/${data._id}`, {
+      replace: true
+    });
+
+  } catch {
+    submitting.current = false;
+    setError("Submission failed. Please retry.");
+  }
+}, [attemptId, answers, navigate]);
 
   useEffect(() => {
     if (!expiresAt) return;
@@ -81,35 +99,27 @@ export default function Test() {
 
   }, [expiresAt, submitTest]);
 
-  const selectAnswer = async (questionId, index) => {
-    if (
-      saving ||
-      timeLeft === 0 ||
-      submitting.current
-    ) return;
+const selectAnswer = (questionId, index) => {
+  if (timeLeft === 0 || submitting.current) return;
 
-    setSaving(true);
-
-    pendingSave.current = api.patch(
-      `/tests/${attemptId}/answer`,
-      {
-        questionId,
-        selectedAnswer: index
-      }
-    ).then(() => {
-      setAnswers(prev => ({
-        ...prev,
-        [questionId]: index
-      }));
-    }).catch(() => {
-      setError("Answer could not be saved");
-    }).finally(() => {
-      setSaving(false);
-    });
-
-    await pendingSave.current;
+  const updatedAnswers = {
+    ...answers,
+    [questionId]: index
   };
 
+  setAnswers(updatedAnswers);
+
+  const savedTest = JSON.parse(
+    localStorage.getItem("activeTest")
+  );
+
+  savedTest.answers = updatedAnswers;
+
+  localStorage.setItem(
+    "activeTest",
+    JSON.stringify(savedTest)
+  );
+};
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
 
@@ -119,9 +129,11 @@ export default function Test() {
       <div className="sticky top-0 bg-white py-4 flex justify-between">
         <h1 className="text-2xl font-bold">Online Test</h1>
 
-        <p className="text-red-600 font-bold text-xl">
-          {minutes}:{String(seconds).padStart(2, "0")}
-        </p>
+       <p className="text-red-600 font-bold text-xl">
+      {expiresAt
+        ? `${minutes}:${String(seconds).padStart(2, "0")}`
+        : "Loading..."}
+    </p>
       </div>
 
       <p className="text-red-500">{error}</p>
