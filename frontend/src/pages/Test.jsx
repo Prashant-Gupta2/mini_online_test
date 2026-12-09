@@ -26,8 +26,7 @@ export default function Test() {
     const startTest = async () => {
       try {
 
-        const savedTest = localStorage.getItem("activeTest");
-
+     const savedTest = localStorage.getItem(storageKey);
         let data;
 
         if (savedTest) {
@@ -42,10 +41,7 @@ export default function Test() {
             answers: {}
           };
 
-          localStorage.setItem(
-            "activeTest",
-            JSON.stringify(data)
-          );
+        localStorage.setItem(storageKey, JSON.stringify(data));
         }
 
         setQuestions(data.questions);
@@ -143,15 +139,13 @@ export default function Test() {
         { answers }
       );
 
-      // Remove saved test
-      localStorage.removeItem("activeTest");
+     localStorage.removeItem(storageKey);
 
-      // Reset all states
+      setTimeLeft(600);
+      setExpiresAt(null);
       setQuestions([]);
       setAnswers({});
       setAttemptId(null);
-      setExpiresAt(null);
-      setTimeLeft(600);
 
       navigate(`/result/${data._id}`, {
         replace: true
