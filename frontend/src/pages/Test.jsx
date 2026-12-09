@@ -8,7 +8,7 @@ export default function Test() {
   const [answers, setAnswers] = useState({});
   const [attemptId, setAttemptId] = useState(null);
   const [expiresAt, setExpiresAt] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(600);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -17,8 +17,22 @@ export default function Test() {
   const starting = useRef(false);
   const navigate = useNavigate();
 
+  // Get logged-in user
+  const user = JSON.parse(localStorage.getItem("user") || "null");
+
+  const userId = user?._id || user?.id || user?.userId;
+
+  // Separate storage for every user
+  const storageKey = `activeTest_${userId}`;
+
+
   // Start or restore test
   useEffect(() => {
+
+    if (!userId) {
+      navigate("/login", { replace: true });
+      return;
+    }
 
     if (starting.current) return;
     starting.current = true;
@@ -26,14 +40,18 @@ export default function Test() {
     const startTest = async () => {
       try {
 
-     const savedTest = localStorage.getItem(storageKey);
+        const savedTest = localStorage.getItem(storageKey);
+
         let data;
 
         if (savedTest) {
-          // Restore existing test
+
+          // Restore previous test
           data = JSON.parse(savedTest);
+
         } else {
-          // Fetch questions only once
+
+          // Start a new test
           const response = await api.post("/tests/start");
 
           data = {
@@ -41,13 +59,26 @@ export default function Test() {
             answers: {}
           };
 
-        localStorage.setItem(storageKey, JSON.stringify(data));
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify(data)
+          );
         }
 
         setQuestions(data.questions);
         setAttemptId(data.attemptId);
         setExpiresAt(data.expiresAt);
         setAnswers(data.answers || {});
+
+        // Restore remaining time
+        const remaining = Math.max(
+          0,
+          Math.ceil(
+            (new Date(data.expiresAt).getTime() - Date.now()) / 1000
+          )
+        );
+
+        setTimeLeft(remaining);
 
       } catch (error) {
         setError("Unable to load test");
@@ -58,7 +89,7 @@ export default function Test() {
 
     startTest();
 
-  }, []);
+  }, [storageKey, userId, navigate]);
 
 
   // Manage timer
@@ -76,7 +107,6 @@ export default function Test() {
       );
 
       setTimeLeft(remaining);
-
     };
 
     updateTimer();
@@ -93,6 +123,7 @@ export default function Test() {
 
     if (
       submitting ||
+      !attemptId ||
       !expiresAt ||
       Date.now() >= new Date(expiresAt).getTime()
     ) return;
@@ -110,8 +141,9 @@ export default function Test() {
     };
 
     try {
+
       localStorage.setItem(
-        "activeTest",
+        storageKey,
         JSON.stringify(savedTest)
       );
 
@@ -139,8 +171,10 @@ export default function Test() {
         { answers }
       );
 
-     localStorage.removeItem(storageKey);
+      // Remove only current user's test
+      localStorage.removeItem(storageKey);
 
+      // Reset all test states
       setTimeLeft(600);
       setExpiresAt(null);
       setQuestions([]);
@@ -159,6 +193,7 @@ export default function Test() {
   };
 
 
+  // Timer formatting
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
 
@@ -209,10 +244,12 @@ export default function Test() {
 
         {/* Progress bar */}
         <div className="w-full bg-gray-200 h-2 rounded-full mt-2">
+
           <div
             className="bg-indigo-600 h-2 rounded-full transition-all"
             style={{ width: `${progress}%` }}
           />
+
         </div>
 
       </div>
@@ -226,7 +263,7 @@ export default function Test() {
       )}
 
 
-      {/* Time expired message */}
+      {/* Time expired */}
       {attemptId && timeLeft === 0 && (
         <p className="bg-yellow-100 text-yellow-800 p-3 rounded mt-4">
           Time is up! Please submit your test.
@@ -251,12 +288,11 @@ export default function Test() {
             <label
               key={index}
               className={`flex items-center gap-3 p-3 mb-2
-              border rounded-lg cursor-pointer transition
-              ${
-                answers[q._id] === index
-                  ? "bg-indigo-50 border-indigo-500"
-                  : "border-gray-200 hover:bg-gray-50"
-              }`}
+                border rounded-lg cursor-pointer transition ${
+                  answers[q._id] === index
+                    ? "bg-indigo-50 border-indigo-500"
+                    : "border-gray-200 hover:bg-gray-50"
+                }`}
             >
 
               <input
@@ -284,8 +320,8 @@ export default function Test() {
         disabled={!attemptId || submitting}
         onClick={submitTest}
         className="w-full bg-indigo-600 hover:bg-indigo-700
-        text-white px-6 py-3 rounded-lg font-semibold
-        disabled:opacity-50 disabled:cursor-not-allowed"
+          text-white px-6 py-3 rounded-lg font-semibold
+          disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {submitting ? "Submitting..." : "Submit Test"}
       </button>
